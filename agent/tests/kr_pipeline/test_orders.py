@@ -141,3 +141,53 @@ def test_dry_run_sends_nothing(monkeypatch):
     plan = orders.build_order_plan(_report(), equity_krw=10_000_000)
     results = orders.execute(plan, _Cfg(True), dry_run=True)
     assert all(r["status"] == "dry_run" for r in results)
+
+
+def _write_report(tmp_path, approved=True):
+    import json
+
+    path = tmp_path / "kr_pipeline_2026-12-14.json"
+    path.write_text(json.dumps({**_report(approved), "generated_at": 0}, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+def test_record_approval_only_saves_the_telegram_yes(tmp_path, monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "1")
+    monkeypatch.setattr(orders, "telegram_approved", lambda *a, **k: True)
+    monkeypatch.setattr(orders, "execute", lambda *a, **k: pytest.fail("must not order"))
+    state = tmp_path / "state"
+    rc = orders.main(["--report", str(_write_report(tmp_path)), "--state-dir", str(state), "--record-approval-only"])
+    assert rc == 0
+    assert (state / "approved" / "2026-12-14").exists()
+
+
+def test_saved_approval_counts_after_telegram_forgets(tmp_path, monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "1")
+    monkeypatch.setattr(orders, "telegram_approved", lambda *a, **k: False)
+    calls = []
+    monkeypatch.setattr(orders, "execute", lambda plan, *a, **k: calls.append(plan) or [])
+    state = tmp_path / "state"
+    (state / "approved").mkdir(parents=True)
+    (state / "approved" / "2026-12-14").write_text("ok")
+    args = ["--report", str(_write_report(tmp_path)), "--equity", "1000000", "--require-telegram-approval"]
+    assert orders.main([*args, "--state-dir", str(state)]) == 0
+    assert len(calls) == 1
+
+
+def test_a_report_is_ordered_only_once(tmp_path, monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "1")
+    monkeypatch.setattr(orders, "telegram_approved", lambda *a, **k: True)
+    monkeypatch.setattr(orders, "_kis_config", lambda: orders._DryRunConfig())
+    monkeypatch.setattr(orders, "_place_order", lambda cfg, **kw: {"status": "ok", **kw})
+    calls = []
+    real = orders.execute
+    monkeypatch.setattr(orders, "execute", lambda *a, **k: calls.append(1) or real(*a, **k))
+    state = tmp_path / "state"
+    args = ["--report", str(_write_report(tmp_path)), "--equity", "1000000", "--execute", "--state-dir", str(state)]
+    assert orders.main(args) == 0
+    assert (state / "ordered" / "2026-12-14").exists()
+    assert orders.main(args) == 0
+    assert len(calls) == 1

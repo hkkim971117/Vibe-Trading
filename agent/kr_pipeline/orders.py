@@ -262,20 +262,54 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--execute", action="store_true", help="send to the KIS paper account (default: dry run)")
     p.add_argument("--telegram", action="store_true", help="send the order summary to Telegram")
     p.add_argument("--levels", default=None, help="levels.json to record stop/target for the exit monitor")
+    p.add_argument(
+        "--state-dir",
+        default=None,
+        help="keeps approved/<date> (Telegram forgets replies after 24h) and ordered/<date> (no double orders)",
+    )
+    p.add_argument(
+        "--record-approval-only", action="store_true", help="only save a Telegram approval to --state-dir, no orders"
+    )
     args = p.parse_args(argv)
+    if args.record_approval_only and not args.state_dir:
+        p.error("--record-approval-only needs --state-dir")
 
     report = json.loads(Path(args.report).read_text(encoding="utf-8"))
+    as_of = str(report["as_of"])
     token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
+    state = Path(args.state_dir) if args.state_dir else None
+    approved_mark = state / "approved" / as_of if state else None
+    ordered_mark = state / "ordered" / as_of if state else None
+
+    if args.record_approval_only:
+        if not (token and chat):
+            print("error: --record-approval-only needs TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID", file=sys.stderr)
+            return 1
+        try:
+            ok = telegram_approved(token, chat, as_of, not_before=int(report.get("generated_at", 0)))
+        except OrderError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        if ok:
+            approved_mark.parent.mkdir(parents=True, exist_ok=True)
+            approved_mark.write_text("approved via Telegram\n", encoding="utf-8")
+        print(f"{as_of}: approval {'saved' if ok else 'not found yet'}")
+        return 0
+
+    if args.execute and ordered_mark and ordered_mark.exists():
+        print(f"{as_of}: already ordered for this report; nothing to do")
+        return 0
+
     try:
         if not report.get("approval", {}).get("approved"):
-            print(f"{report['as_of']}: risk checklist did not approve; no orders")
+            print(f"{as_of}: risk checklist did not approve; no orders")
             plan, results = [], []
         else:
-            if args.require_telegram_approval:
+            if args.require_telegram_approval and not (approved_mark and approved_mark.exists()):
                 if not (token and chat):
                     raise OrderError("--require-telegram-approval needs TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID")
-                if not telegram_approved(token, chat, report["as_of"], not_before=int(report.get("generated_at", 0))):
-                    print(f"{report['as_of']}: no '승인 {report['as_of']}' reply on Telegram; no orders")
+                if not telegram_approved(token, chat, as_of, not_before=int(report.get("generated_at", 0))):
+                    print(f"{as_of}: no '승인 {as_of}' reply on Telegram; no orders")
                     return 0
             needs_kis = args.execute or args.equity is None
             cfg = _kis_config() if needs_kis else _DryRunConfig()
@@ -288,6 +322,10 @@ def main(argv: list[str] | None = None) -> int:
     except OrderError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
+
+    if args.execute and ordered_mark and plan:
+        ordered_mark.parent.mkdir(parents=True, exist_ok=True)
+        ordered_mark.write_text("orders sent\n", encoding="utf-8")
 
     if args.levels and args.execute:
         from kr_pipeline.exits import merge_levels  # noqa: PLC0415
