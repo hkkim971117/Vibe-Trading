@@ -78,6 +78,7 @@ agent/uploads/
 /cache/
 /data/
 /reports/
+/agent/reports/
 /hypotheses/
 /history/
 /pairing/
