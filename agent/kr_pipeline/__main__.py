@@ -39,6 +39,11 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--vcp-min", type=float, default=60.0)
     p.add_argument("--min-rr", type=float, default=1.5)
     p.add_argument("--top-n", type=int, default=5)
+    p.add_argument(
+        "--telegram",
+        action="store_true",
+        help="send the summary and HTML to Telegram (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID)",
+    )
     p.add_argument("--min-avg-value", type=float, default=1_000_000_000.0, help="20-day avg 거래대금 floor, KRW")
     return p
 
@@ -55,10 +60,10 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     out = Path(args.out)
 
+    _load_dotenv()
     if args.snapshot:
         snapshot = load_snapshot(args.snapshot)
     else:
-        _load_dotenv()
         as_of = pd.Timestamp(args.as_of) if args.as_of else pd.Timestamp.now(tz="Asia/Seoul").tz_localize(None)
         try:
             source = sources.PykrxSource(cache_dir=Path(args.cache_dir) if args.cache_dir else out / "cache")
@@ -88,6 +93,20 @@ def main(argv: list[str] | None = None) -> int:
     counts = " -> ".join(str(s["count"]) for s in result["stages"])
     print(f"{result['as_of']}: {counts} | approved={result['approval']['approved']} | orders_sent=0")
     print(paths["markdown"])
+    print(paths["html"])
+    if args.telegram:
+        from kr_pipeline import notify  # noqa: PLC0415
+
+        token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
+        if not (token and chat):
+            print("error: --telegram needs TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID", file=sys.stderr)
+            return 1
+        try:
+            notify.send_telegram(token, chat, result, paths["html"])
+        except notify.NotifyError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print("telegram: sent")
     return 0
 
 

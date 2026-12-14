@@ -196,7 +196,9 @@ def _json_default(obj):
 
 
 def write_report(result: dict, out_dir: str | Path) -> dict[str, Path]:
-    """Write ``kr_pipeline_<date>.json`` and ``.md`` under ``out_dir``."""
+    """Write ``kr_pipeline_<date>.json``, ``.md`` and ``.html`` under ``out_dir``."""
+    from kr_pipeline.dashboard import render_html  # noqa: PLC0415 - keep import light
+
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     stem = f"kr_pipeline_{result['as_of']}"
@@ -204,4 +206,6 @@ def write_report(result: dict, out_dir: str | Path) -> dict[str, Path]:
     md_path = out / f"{stem}.md"
     json_path.write_text(json.dumps(result, ensure_ascii=False, indent=2, default=_json_default), encoding="utf-8")
     md_path.write_text(_markdown(result), encoding="utf-8")
-    return {"json": json_path, "markdown": md_path}
+    html_path = out / f"{stem}.html"
+    html_path.write_text(render_html(result), encoding="utf-8")
+    return {"json": json_path, "markdown": md_path, "html": html_path}
