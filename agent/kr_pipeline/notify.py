@@ -18,15 +18,47 @@ class NotifyError(RuntimeError):
     """Telegram refused or could not be reached."""
 
 
+_LEVEL_KO = {"low": "낮음", "moderate": "보통", "high": "높음", "critical": "위기"}
+_LEVEL_ADVICE = {
+    "low": "분위기 양호, 평소대로",
+    "moderate": "무난한 편, 비중은 평소대로",
+    "high": "조심할 때, 비중을 줄이는 편이 좋음",
+    "critical": "위험 신호 많음, 신규 매수는 쉬는 편이 좋음",
+}
+_FTD_KO = {
+    "confirmed": "반등 확인됨",
+    "rally_attempt": "반등 시도 중",
+    "downtrend": "하락 추세",
+    "no_correction": "큰 조정 없음",
+}
+_PROXY_KO = {"069500": "KOSPI", "229200": "KOSDAQ"}
+
+
+def market_lines(gate: dict) -> list[str]:
+    """Describe the market in plain Korean for the Telegram summary."""
+    level = gate.get("risk_level", "")
+    lines = [
+        f"시장 상태: {_LEVEL_KO.get(level, level)} (천장 위험 {gate['top_risk']}/100) · {_LEVEL_ADVICE.get(level, '')}",
+        f"시장폭 {gate['breadth']['score']}/100 (높을수록 오르는 종목이 많음)",
+    ]
+    parts = []
+    for code, ftd in (gate.get("follow_through") or {}).items():
+        status = _FTD_KO.get(ftd.get("status", ""))
+        if status:
+            dist = (gate.get("distribution_days") or {}).get(code)
+            extra = f", 매도 우위일 {dist}일" if dist is not None else ""
+            parts.append(f"{_PROXY_KO.get(code, code)} {status}{extra}")
+    if parts:
+        lines.append(" · ".join(parts))
+    if gate.get("blocked"):
+        lines.append("시장 위험이 커서 오늘은 종목 선별을 멈췄습니다.")
+    return lines
+
+
 def summary_text(result: dict) -> str:
     gate = result["market_gate"]
     counts = " → ".join(f"{s['count']:,}" for s in result["stages"])
-    lines = [
-        f"국내장 후보 {result['as_of']}",
-        f"천장 위험 {gate['top_risk']} ({gate['risk_level']}) · 시장폭 {gate['breadth']['score']}"
-        + (" · 차단됨" if gate["blocked"] else ""),
-        f"종목 수: {counts}",
-    ]
+    lines = [f"국내장 후보 {result['as_of']}", *market_lines(gate), f"종목 수: {counts}"]
     for c in result["candidates"][:5]:
         p = c["plan"]
         lines.append(
@@ -35,6 +67,10 @@ def summary_text(result: dict) -> str:
     if not result["candidates"]:
         lines.append("오늘은 후보가 없습니다.")
     lines.append("리스크 승인: " + ("통과" if result["approval"]["approved"] else "안 됨"))
+    if result["approval"]["approved"] and result["candidates"]:
+        lines.append(
+            f"모의투자로 주문하려면 이 봇에 '승인 {result['as_of']}' 라고 보내세요. 다음 날 아침 장 전에 지정가로 주문합니다."
+        )
     lines.append("주문은 보내지 않았습니다. 자세한 내용은 첨부 파일을 여세요.")
     return "\n".join(lines)
 

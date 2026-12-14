@@ -109,3 +109,12 @@ def test_illiquid_names_are_dropped_before_sizing():
     liquidity = next(s for s in result["stages"] if s["stage"] == "liquidity")
     plan = next(s for s in result["stages"] if s["stage"] == "plan")
     assert liquidity["count"] == plan["count"] - 1
+
+
+def test_max_price_drops_expensive_names_before_sizing():
+    snap = _healthy_snapshot()
+    # every uptrend fixture closes near 19,900; cap below that removes them all
+    result = run_pipeline(snap, PipelineConfig(min_avg_value=0, max_price=10_000))
+    assert result["weights"] == {}
+    result = run_pipeline(snap, PipelineConfig(min_avg_value=0, max_price=50_000))
+    assert len(result["weights"]) == 5

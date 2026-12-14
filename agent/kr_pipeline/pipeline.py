@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -31,6 +32,7 @@ class PipelineConfig:
     max_weight: float = 0.20
     max_kosdaq_weight: float = 0.40
     min_avg_value: float = 1_000_000_000.0
+    max_price: float | None = None  # skip names whose entry price is above this (small accounts)
     costs: CostModel = field(default_factory=CostModel)
 
 
@@ -74,7 +76,8 @@ def run_pipeline(snapshot: MarketSnapshot, config: PipelineConfig = PipelineConf
     plans: dict[str, dict] = {}
     for t in tickers:
         plan = krx_trade_plan(snapshot.bars_for(t), config.costs)
-        if plan["net_rr"] >= config.min_net_rr and not plan["limit_locked"]:
+        too_expensive = config.max_price is not None and plan["entry"] > config.max_price
+        if plan["net_rr"] >= config.min_net_rr and not plan["limit_locked"] and not too_expensive:
             plans[t] = plan
     tickers = [t for t in tickers if t in plans]
     stages.append({"stage": "plan", "count": len(tickers)})
@@ -124,6 +127,7 @@ def run_pipeline(snapshot: MarketSnapshot, config: PipelineConfig = PipelineConf
     cfg = asdict(config)
     return {
         "as_of": snapshot.as_of.strftime("%Y-%m-%d"),
+        "generated_at": int(time.time()),
         "config": cfg,
         "market_gate": gate,
         "stages": stages,

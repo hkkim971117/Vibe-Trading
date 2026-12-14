@@ -44,6 +44,12 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="send the summary and HTML to Telegram (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID)",
     )
+    p.add_argument(
+        "--max-price",
+        type=float,
+        default=None,
+        help="skip shares whose entry price is above this, KRW (small accounts)",
+    )
     p.add_argument("--min-avg-value", type=float, default=1_000_000_000.0, help="20-day avg 거래대금 floor, KRW")
     return p
 
@@ -87,6 +93,7 @@ def main(argv: list[str] | None = None) -> int:
         min_net_rr=args.min_rr,
         top_n=args.top_n,
         min_avg_value=args.min_avg_value,
+        max_price=args.max_price or None,
     )
     result = run_pipeline(snapshot, config)
     paths = write_report(result, out)

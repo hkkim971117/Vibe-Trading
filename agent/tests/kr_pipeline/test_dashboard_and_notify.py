@@ -77,3 +77,8 @@ def test_send_telegram_raises_on_api_error_without_leaking_token(result, tmp_pat
         notify.send_telegram("123:SECRET", "42", result, paths["html"], client=client)
     assert "SECRET" not in str(err.value)
     assert "Unauthorized" in str(err.value)
+
+
+def test_summary_explains_market_in_words(result):
+    text = notify.summary_text(result)
+    assert "시장" in text and ("낮음" in text or "보통" in text or "높음" in text or "위기" in text)
