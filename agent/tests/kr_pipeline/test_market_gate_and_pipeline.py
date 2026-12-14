@@ -67,7 +67,7 @@ def _healthy_snapshot():
 def test_pipeline_runs_stages_in_order_and_counts_shrink():
     result = run_pipeline(_healthy_snapshot(), PipelineConfig(min_avg_value=0))
     names = [s["stage"] for s in result["stages"]]
-    assert names == ["universe", "market_gate", "flows", "disclosures", "vcp", "plan", "sizing"]
+    assert names == ["universe", "market_gate", "flows", "disclosures", "vcp", "plan", "liquidity", "sizing"]
     counts = [s["count"] for s in result["stages"]]
     assert counts == sorted(counts, reverse=True)
     assert counts[0] == 10
@@ -96,3 +96,16 @@ def test_write_report_emits_json_and_markdown(tmp_path):
     assert data["as_of"] == "2026-10-29"
     md = paths["markdown"].read_text(encoding="utf-8")
     assert "2026-10-29" in md and "주문" in md
+
+
+def test_illiquid_names_are_dropped_before_sizing():
+    snap = _healthy_snapshot()
+    # make the best-scoring name (U00000) illiquid: tiny volume in the last 20 sessions
+    mask = (snap.bars["ticker"] == "U00000") & (snap.bars["date"] >= snap.bars["date"].max() - pd.Timedelta(days=40))
+    snap.bars.loc[mask, "value"] = 1_000.0
+    result = run_pipeline(snap, PipelineConfig(min_avg_value=1_000_000.0))
+    assert "U00000" not in result["weights"]
+    assert len(result["weights"]) == 5
+    liquidity = next(s for s in result["stages"] if s["stage"] == "liquidity")
+    plan = next(s for s in result["stages"] if s["stage"] == "plan")
+    assert liquidity["count"] == plan["count"] - 1

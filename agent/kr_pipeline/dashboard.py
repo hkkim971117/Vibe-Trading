@@ -16,6 +16,7 @@ _STAGE_KO = {
     "disclosures": "공시",
     "vcp": "VCP",
     "plan": "계획표",
+    "liquidity": "거래대금",
     "sizing": "비중",
 }
 _RISK_KO = {"low": "낮음", "moderate": "보통", "high": "높음", "critical": "위기"}

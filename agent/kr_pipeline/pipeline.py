@@ -79,6 +79,10 @@ def run_pipeline(snapshot: MarketSnapshot, config: PipelineConfig = PipelineConf
     tickers = [t for t in tickers if t in plans]
     stages.append({"stage": "plan", "count": len(tickers)})
 
+    liquidity = _avg_values(snapshot, tickers)
+    tickers = [t for t in tickers if liquidity.get(t, 0.0) >= config.min_avg_value]
+    stages.append({"stage": "liquidity", "count": len(tickers)})
+
     weights = score_weights(
         {t: vcp[t]["score"] for t in tickers}, top_n=config.top_n, invest=config.invest, cap=config.max_weight
     )
@@ -139,6 +143,7 @@ _STAGE_KO = {
     "disclosures": "공시 분류",
     "vcp": "VCP 차트",
     "plan": "KRX 계획표",
+    "liquidity": "거래대금",
     "sizing": "비중",
 }
 
