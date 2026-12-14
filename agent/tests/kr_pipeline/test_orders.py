@@ -191,3 +191,27 @@ def test_a_report_is_ordered_only_once(tmp_path, monkeypatch):
     assert (state / "ordered" / "2026-12-14").exists()
     assert orders.main(args) == 0
     assert len(calls) == 1
+
+
+def _run_with_mark(tmp_path, monkeypatch, folder, content, telegram=False):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "1")
+    monkeypatch.setattr(orders, "telegram_approved", lambda *a, **k: telegram)
+    calls = []
+    monkeypatch.setattr(orders, "execute", lambda plan, *a, **k: calls.append(plan) or [])
+    state = tmp_path / "state"
+    (state / folder).mkdir(parents=True)
+    (state / folder / "2026-12-14").write_text(content, encoding="utf-8")
+    args = ["--report", str(_write_report(tmp_path)), "--equity", "10000000", "--require-telegram-approval"]
+    assert orders.main([*args, "--state-dir", str(state)]) == 0
+    return calls
+
+
+def test_app_approval_can_pick_some_tickers(tmp_path, monkeypatch):
+    calls = _run_with_mark(tmp_path, monkeypatch, "approved", '{"tickers": ["000660"]}')
+    assert [o["ticker"] for o in calls[0]] == ["000660"]
+
+
+def test_app_pass_means_no_orders_even_with_telegram_yes(tmp_path, monkeypatch):
+    calls = _run_with_mark(tmp_path, monkeypatch, "skipped", "pass", telegram=True)
+    assert calls == []

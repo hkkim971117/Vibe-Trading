@@ -74,6 +74,29 @@ def merge_levels(levels: dict, plan: list[dict], as_of: str) -> dict:
     return merged
 
 
+def holdings_snapshot(positions: list[dict], levels: dict, now: int) -> dict:
+    """What the phone app shows: each holding with its stop and target."""
+    rows = []
+    for p in positions:
+        qty = float(p.get("quantity") or 0)
+        if qty <= 0:
+            continue
+        t = str(p["symbol"])
+        lv = levels.get(t, {})
+        rows.append(
+            {
+                "ticker": t,
+                "name": p.get("name", ""),
+                "quantity": int(qty),
+                "average_cost": p.get("average_cost"),
+                "last": p.get("current_price"),
+                "stop": lv.get("stop"),
+                "target": lv.get("target"),
+            }
+        )
+    return {"updated_at": int(now), "positions": rows}
+
+
 def prune_levels(levels: dict, positions: list[dict], pending_buys: set[str] = frozenset()) -> dict:
     """Keep levels only for names still held or still waiting to be bought."""
     keep = {str(p["symbol"]) for p in positions if float(p.get("quantity") or 0) > 0} | set(pending_buys)
@@ -200,11 +223,18 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--levels", required=True, help="levels.json written by the buy step")
     p.add_argument("--execute", action="store_true", help="send orders (default: dry run)")
     p.add_argument("--telegram", action="store_true", help="send a note to Telegram when something was done")
+    p.add_argument("--holdings-out", default=None, help="write holdings + stop/target JSON for the phone app")
     args = p.parse_args(argv)
 
     path = Path(args.levels)
     levels = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     if not levels:
+        if args.holdings_out:  # nothing managed any more; don't leave old holdings on the app
+            import time  # noqa: PLC0415
+
+            Path(args.holdings_out).write_text(
+                json.dumps({"updated_at": int(time.time()), "positions": []}), encoding="utf-8"
+            )
         print("no saved levels; nothing to manage")
         return 0
     try:
@@ -224,6 +254,15 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     pending = {str(o["symbol"]) for o in open_orders if o.get("side") == "buy"}
+    if args.holdings_out:
+        import time  # noqa: PLC0415
+
+        out = Path(args.holdings_out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(
+            json.dumps(holdings_snapshot(positions, levels, now=time.time()), ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
     path.write_text(
         json.dumps(prune_levels(levels, positions, pending), ensure_ascii=False, indent=2), encoding="utf-8"
     )

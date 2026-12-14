@@ -105,3 +105,26 @@ def test_dry_run_calls_nothing():
     broker = FakeBroker()
     results = exits.apply_actions(broker, [{"kind": "stop", "ticker": "005930", "quantity": 1}], dry_run=True)
     assert broker.calls == [] and results[0]["status"] == "dry_run"
+
+
+def test_holdings_snapshot_for_the_app():
+    from kr_pipeline.exits import holdings_snapshot
+
+    positions = [
+        {"symbol": "005930", "name": "삼성전자", "quantity": 3, "average_cost": 70000, "current_price": 71000},
+        {"symbol": "000660", "name": "SK하이닉스", "quantity": 0, "average_cost": 0, "current_price": 0},
+    ]
+    levels = {"005930": {"stop": 67000, "target": 76000, "as_of": "2026-12-14"}}
+    snap = holdings_snapshot(positions, levels, now=1_700_000_000)
+    assert snap["updated_at"] == 1_700_000_000
+    assert snap["positions"] == [
+        {
+            "ticker": "005930",
+            "name": "삼성전자",
+            "quantity": 3,
+            "average_cost": 70000,
+            "last": 71000,
+            "stop": 67000,
+            "target": 76000,
+        }
+    ]

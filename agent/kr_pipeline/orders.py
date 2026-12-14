@@ -197,6 +197,19 @@ class _DryRunConfig:
     profile = "paper"
 
 
+def _picked_tickers(mark: Path | None) -> set[str] | None:
+    """Tickers chosen in the app, or None when the approval covers every candidate."""
+    if not mark or not mark.exists():
+        return None
+    try:
+        data = json.loads(mark.read_text(encoding="utf-8"))
+    except ValueError:
+        return None  # a plain-text mark (Telegram approval) means all candidates
+    if isinstance(data, dict) and isinstance(data.get("tickers"), list):
+        return {str(t) for t in data["tickers"]}
+    return None
+
+
 def _live_requested() -> bool:
     return (os.environ.get("KIS_ENV") or "paper").strip().lower() == "live"
 
@@ -296,6 +309,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{as_of}: approval {'saved' if ok else 'not found yet'}")
         return 0
 
+    skipped_mark = state / "skipped" / as_of if state else None
+    if skipped_mark and skipped_mark.exists():
+        print(f"{as_of}: passed for today in the app; no orders")
+        return 0
+
     if args.execute and ordered_mark and ordered_mark.exists():
         print(f"{as_of}: already ordered for this report; nothing to do")
         return 0
@@ -318,6 +336,9 @@ def main(argv: list[str] | None = None) -> int:
             if cap:
                 equity = min(equity, cap)
             plan = build_order_plan(report, equity)
+            picked = _picked_tickers(approved_mark)
+            if picked is not None:
+                plan = [o for o in plan if o["ticker"] in picked]
             results = execute(plan, cfg, dry_run=not args.execute, live_enabled=_live_requested(), max_total_krw=cap)
     except OrderError as exc:
         print(f"error: {exc}", file=sys.stderr)
