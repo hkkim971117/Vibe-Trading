@@ -69,7 +69,8 @@ def summary_text(result: dict) -> str:
     lines.append("리스크 승인: " + ("통과" if result["approval"]["approved"] else "안 됨"))
     if result["approval"]["approved"] and result["candidates"]:
         lines.append(
-            f"모의투자로 주문하려면 이 봇에 '승인 {result['as_of']}' 라고 보내세요. 다음 날 아침 장 전에 지정가로 주문합니다."
+            f"주문하려면 이 봇에 보내세요 (다음 날 08:40 지정가): 모의 '승인 {result['as_of']}' / "
+            f"실전 '실전 승인 {result['as_of']}'. 앱에서 종목을 골라 승인해도 됩니다."
         )
     lines.append("주문은 보내지 않았습니다. 자세한 내용은 첨부 파일을 여세요.")
     return "\n".join(lines)

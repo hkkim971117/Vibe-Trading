@@ -82,3 +82,9 @@ def test_send_telegram_raises_on_api_error_without_leaking_token(result, tmp_pat
 def test_summary_explains_market_in_words(result):
     text = notify.summary_text(result)
     assert "시장" in text and ("낮음" in text or "보통" in text or "높음" in text or "위기" in text)
+
+
+def test_summary_tells_both_approval_phrases(result):
+    text = notify.summary_text(result)
+    if result["approval"]["approved"] and result["candidates"]:
+        assert f"승인 {result['as_of']}" in text and f"실전 승인 {result['as_of']}" in text

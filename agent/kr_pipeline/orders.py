@@ -65,9 +65,17 @@ def build_order_plan(report: dict, equity_krw: float) -> list[dict]:
 
 
 def telegram_approved(
-    token: str, chat_id: str, as_of: str, client: httpx.Client | None = None, not_before: int = 0
+    token: str,
+    chat_id: str,
+    as_of: str,
+    client: httpx.Client | None = None,
+    not_before: int = 0,
+    word: str = "승인",
 ) -> bool:
-    """True when ``chat_id`` sent exactly ``승인 <as_of>`` at or after ``not_before`` (unix s)."""
+    """True when ``chat_id`` sent exactly ``<word> <as_of>`` at or after ``not_before`` (unix s).
+
+    The paper account answers to ``승인``; the live account only to ``실전 승인``.
+    """
     own = client is None
     client = client or httpx.Client(timeout=HTTP_TIMEOUT_S)
     try:
@@ -80,7 +88,7 @@ def telegram_approved(
             client.close()
     if not data.get("ok"):
         raise OrderError(f"Telegram error while checking approval: {data.get('description', resp.status_code)}")
-    wanted = f"승인 {as_of}"
+    wanted = f"{word} {as_of}"
     for update in data.get("result", []):
         msg = update.get("message") or {}
         if str((msg.get("chat") or {}).get("id")) != str(chat_id):
@@ -210,6 +218,11 @@ def _picked_tickers(mark: Path | None) -> set[str] | None:
     return None
 
 
+def approval_word() -> str:
+    """Telegram phrase that approves orders for the account this run trades."""
+    return "실전 승인" if _live_requested() else "승인"
+
+
 def _live_requested() -> bool:
     return (os.environ.get("KIS_ENV") or "paper").strip().lower() == "live"
 
@@ -299,7 +312,9 @@ def main(argv: list[str] | None = None) -> int:
             print("error: --record-approval-only needs TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID", file=sys.stderr)
             return 1
         try:
-            ok = telegram_approved(token, chat, as_of, not_before=int(report.get("generated_at", 0)))
+            ok = telegram_approved(
+                token, chat, as_of, not_before=int(report.get("generated_at", 0)), word=approval_word()
+            )
         except OrderError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
@@ -326,8 +341,9 @@ def main(argv: list[str] | None = None) -> int:
             if args.require_telegram_approval and not (approved_mark and approved_mark.exists()):
                 if not (token and chat):
                     raise OrderError("--require-telegram-approval needs TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID")
-                if not telegram_approved(token, chat, as_of, not_before=int(report.get("generated_at", 0))):
-                    print(f"{as_of}: no '승인 {as_of}' reply on Telegram; no orders")
+                word = approval_word()
+                if not telegram_approved(token, chat, as_of, not_before=int(report.get("generated_at", 0)), word=word):
+                    print(f"{as_of}: no '{word} {as_of}' reply on Telegram; no orders")
                     return 0
             needs_kis = args.execute or args.equity is None
             cfg = _kis_config() if needs_kis else _DryRunConfig()

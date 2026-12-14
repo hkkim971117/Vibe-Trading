@@ -205,7 +205,10 @@ class KISBroker:
 
 def _summary(results: list[dict], dry_run: bool) -> str:
     words = {"stop": "손절 매도(시장가)", "target": "목표가 매도 주문", "cancel": "기존 매도 주문 취소"}
-    lines = ["손절·목표 관리" + (" (시험)" if dry_run else "")]
+    from kr_pipeline.orders import _live_requested  # noqa: PLC0415
+
+    kind = "실전" if _live_requested() else "모의투자"
+    lines = [f"{kind} 손절·목표 관리" + (" (시험)" if dry_run else "")]
     for r in results:
         what = words.get(r["kind"], r["kind"])
         extra = f" {r.get('quantity', '')}주" if r["kind"] != "cancel" else ""

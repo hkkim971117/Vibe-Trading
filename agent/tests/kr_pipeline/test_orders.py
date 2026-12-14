@@ -215,3 +215,19 @@ def test_app_approval_can_pick_some_tickers(tmp_path, monkeypatch):
 def test_app_pass_means_no_orders_even_with_telegram_yes(tmp_path, monkeypatch):
     calls = _run_with_mark(tmp_path, monkeypatch, "skipped", "pass", telegram=True)
     assert calls == []
+
+
+def test_live_needs_its_own_approval_phrase():
+    paper_yes = _updates([_msg(42, "승인 2026-12-14")])
+    assert not orders.telegram_approved("t", "42", "2026-12-14", client=paper_yes, word="실전 승인")
+    live_yes = _updates([_msg(42, "실전 승인 2026-12-14")])
+    assert orders.telegram_approved("t", "42", "2026-12-14", client=live_yes, word="실전 승인")
+    live_yes = _updates([_msg(42, "실전 승인 2026-12-14")])
+    assert not orders.telegram_approved("t", "42", "2026-12-14", client=live_yes)
+
+
+def test_approval_word_follows_the_account(monkeypatch):
+    monkeypatch.setenv("KIS_ENV", "live")
+    assert orders.approval_word() == "실전 승인"
+    monkeypatch.setenv("KIS_ENV", "paper")
+    assert orders.approval_word() == "승인"
